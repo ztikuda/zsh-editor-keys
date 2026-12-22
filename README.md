@@ -11,6 +11,28 @@ Bring **VS Code / modern GUI editor text-editing** to your Zsh command line — 
 
 Built for modern GPU terminals (**Ghostty, Kitty, WezTerm, iTerm2, Alacritty, Foot**) and compatible with **Oh My Zsh, Zinit, Antidote, `zsh-autosuggestions`, `fast-syntax-highlighting`, and `zsh-dropdown`**.
 
+## Changes in this fork
+
+Forked from [ga2631/zsh-editor-keys](https://github.com/ga2631/zsh-editor-keys) at e19efb0 (26Dec22). Fixed:
+
+* **Pasting over a selection could run commands.** With `bracketed-paste-url-magic` as the paste widget, the
+  text arrived as typed keys: a newline in it pressed Enter, and a `~` was left behind.
+* **Unlisted keys left junk while text was selected**: `Alt+K` typed `k`, `F5` typed `[15~`. They now deselect
+  and do their usual job.
+* **With the Kitty protocol on, Ctrl and Alt keys did the same** (`Ctrl+A` typed `[97;5u`), `Ctrl+C` didn't
+  interrupt, and Caps Lock broke `Cmd+C`.
+* Typing over a selection runs the key's own binding (autopair, abbreviations) instead of plain insertion.
+* `Shift+Arrow` after `Ctrl+Space` now works as a selection.
+* `Ctrl+Shift+Home/End` no longer swaps in another history line at the edge of the buffer.
+* Sourcing the file twice doesn't add its hooks twice, and loading it before zsh-autosuggestions doesn't lose
+  that plugin's defaults.
+* iTerm2 is no longer in the `auto` list for the Kitty protocol, and `Cmd+C` there is documented as it is.
+
+`tests/keys.zsh` checks all of this but the double sourcing and load order by sending real keys;
+`tests/keys.zsh --user` does it with your own startup files.
+
+---
+
 ---
 
 ## Features
@@ -164,7 +186,7 @@ map cmd+c copy_or_noop
 <details>
 <summary><strong>iTerm2 / Alacritty / VS Code / tmux</strong></summary>
 
-* **iTerm2**: Enable *Settings → Profiles → Keys → General → Left Option Key: Esc+* (and optionally *Report modifiers using CSI u*).
+* **iTerm2**: Enable *Settings → Profiles → Keys → General → Left Option Key: Esc+*. Copy with `Alt+C` and cut with `Alt+X`: iTerm2 doesn't pass `Cmd+C` to the shell. It would with *Left Command Key: Super* and `ZSH_EDITOR_KEYS_KITTY_PROTOCOL=always`, but then every program that turns the protocol on gets your `Cmd` shortcuts, `Cmd+V` included.
 * **Alacritty & VS Code Terminal**: Supported automatically via `auto` detection (`Shift+Arrows`, `Alt+C/X`, `Ctrl+Shift+C/X`, `Shift+Enter`).
 * **`tmux`**: Automatically skips pushing raw `\e[>1u` inside `$TMUX` in `auto` mode for safety. If you use `tmux 3.2+` with `set -s extended-keys on`, you can opt in with `ZSH_EDITOR_KEYS_KITTY_PROTOCOL=always`.
 
@@ -181,7 +203,7 @@ Set any of these variables in `~/.zshrc` **before** loading the plugin:
 | `ZSH_EDITOR_KEYS_THEME` | `github-dark` | `github-dark`, `catppuccin`, `tokyonight`, or `default` |
 | `ZSH_EDITOR_KEYS_WORD_STYLE` | `subword` | `subword` (stops at `/`, `-`, `_`, `.`, `=` without mutating global `$WORDCHARS`) or `default` |
 | `ZSH_EDITOR_KEYS_CLIPBOARD` | `auto` | `auto` (`pbcopy`/`wl-copy`/`xclip`/`xsel`/`clip.exe`) or `none` |
-| `ZSH_EDITOR_KEYS_KITTY_PROTOCOL` | `auto` | `auto` (Ghostty/Kitty/WezTerm/iTerm2/Foot/Rio), `always`, or `never` |
+| `ZSH_EDITOR_KEYS_KITTY_PROTOCOL` | `auto` | `auto` (Ghostty/Kitty/WezTerm/Alacritty/Foot/Rio/VS Code), `always`, or `never` |
 | `ZSH_EDITOR_KEYS_SHIFT_ENTER` | `1` | `1` (bind `Shift+Enter` to literal newline) or `0` (disable) |
 
 ---
@@ -206,6 +228,9 @@ cc -Wall -Wextra -Werror -std=c11 -O2 -o tests/test_plugin tests/test_plugin.c
 # Linux
 cc -Wall -Wextra -Werror -std=c11 -O2 -o tests/test_plugin tests/test_plugin.c -lutil
 ./tests/test_plugin
+
+# Key by key, in a real interactive zsh
+tests/keys.zsh
 ```
 
 ## Companion Plugin

@@ -29,3 +29,6 @@ jobs:
         run: |
           cc -Wall -Wextra -Werror -std=c11 -O2 -o tests/test_plugin tests/test_plugin.c -lutil
           ./tests/test_plugin
+
+      - name: Key tests
+        run: zsh tests/keys.zsh

@@ -7,7 +7,8 @@
 #   - Select All (Alt+A / Ctrl+Shift+A), Undo/Redo (Alt+Z / Alt+Shift+Z), Shift+Enter newline
 #   - Zero normal-typing overhead, compatible with emacs & viins keymaps
 #
-# Repository: https://github.com/ga2631/zsh-editor-keys
+# Repository: https://github.com/ga2631/zsh-editor-keys (this is a modified copy: see README.md,
+#             "Changes in this fork")
 # License: MIT
 
 () {
@@ -38,12 +39,14 @@
       _zsh_editor_keys_has_kitty=0
       ;;
     *)
+      # Not iTerm2: it sends Cmd keys only if the profile remaps the Command key, so the protocol gains
+      # nothing there by default. With that remapping, set ZSH_EDITOR_KEYS_KITTY_PROTOCOL=always.
       if [[ -z "${TMUX:-}" ]]; then
         case "${TERM:-}" in
           *ghostty*|*kitty*|*wezterm*|*alacritty*|*foot*|*rio*|*contour*) _zsh_editor_keys_has_kitty=1 ;;
         esac
         case "${TERM_PROGRAM:-}" in
-          ghostty|WezTerm|kitty|iTerm.app|Alacritty|Rio|vscode) _zsh_editor_keys_has_kitty=1 ;;
+          ghostty|WezTerm|kitty|Alacritty|Rio|vscode) _zsh_editor_keys_has_kitty=1 ;;
         esac
         if [[ -n "${GHOSTTY_RESOURCES_DIR:-}" || -n "${KITTY_WINDOW_ID:-}" || -n "${WT_SESSION:-}" ]]; then
           _zsh_editor_keys_has_kitty=1
@@ -90,23 +93,28 @@
   }
 
   # Always restore terminal keyboard mode on prompt / command execution
-  precmd_functions+=(_zsh_editor_keys_kitty_pop)
-  preexec_functions+=(_zsh_editor_keys_kitty_pop)
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _zsh_editor_keys_kitty_pop
+  add-zsh-hook preexec _zsh_editor_keys_kitty_pop
 
   # 3. Core ZLE selection & editing widgets
   function editor-keys::select() {
-    if (( ! REGION_ACTIVE )); then
-      zle set-mark-command
+    (( REGION_ACTIVE )) || zle set-mark-command
+    if [[ "$KEYMAP" != shift-select ]]; then
       zle -K shift-select
       _zsh_editor_keys_kitty_push
     fi
     local target="${WIDGET#editor-keys::}"
-    if [[ "$ZSH_EDITOR_KEYS_WORD_STYLE" == "subword" && "$target" == (backward|forward)-word ]]; then
-      local WORDCHARS=''
-      zle "$target"
-    else
-      zle "$target"
-    fi
+    case "$target" in
+      # Not beginning-of-buffer-or-history: at the edge that would swap in another history line.
+      buffer-start) CURSOR=0 ;;
+      buffer-end)   CURSOR=${#BUFFER} ;;
+      (backward|forward)-word)
+        [[ "$ZSH_EDITOR_KEYS_WORD_STYLE" == "subword" ]] && local WORDCHARS=''
+        zle "$target" -w
+        ;;
+      *) zle "$target" -w ;;
+    esac
   }
 
   function editor-keys::select-all() {
@@ -130,6 +138,57 @@
     zle -U -- "$KEYS"
   }
 
+  # Bound to ESC, so it also gets every escape sequence the shift-select keymap doesn't list. zle has
+  # by then put the bytes after ESC back in the queue; left there, they would be typed as text.
+  function editor-keys::escape() {
+    local seq='' c
+    while (( KEYS_QUEUED_COUNT || PENDING )); do
+      read -k 1 c || break
+      seq+=$c
+      case "$seq" in
+        \[|O|\[[^@-~]*[^@-~]|\[[^@-~]) ;;   # CSI or SS3, not finished yet
+        *) break ;;
+      esac
+    done
+    if [[ "$seq" == $'\e' ]]; then   # Esc, and the next key was already on its way
+      zle editor-keys::deselect
+      zle -U -- "$seq"
+    elif [[ "$seq" == \[[0-9]*u ]]; then
+      _zsh_editor_keys_csi_u "${${seq#\[}%u}"
+    else
+      zle editor-keys::deselect
+      [[ -n "$seq" ]] && zle -U -- $'\e'"$seq"
+    fi
+  }
+
+  # While the Kitty protocol is on, Ctrl, Alt and Cmd keys arrive as "code;modifiers". Turn them back
+  # into what they are without it; the selection is still on, so bindings like ^W and ^[c apply.
+  function _zsh_editor_keys_csi_u() {
+    local code="${${1%%;*}%%:*}" mods="${${${1#*;}%%;*}%%:*}" out
+    [[ "$1" == *\;* ]] || mods=1
+    # Bits: 1 Shift, 2 Alt, 4 Ctrl, 8 Cmd or Super. The rest (Caps Lock, Num Lock) don't matter.
+    integer m=$(( (${mods:-1} - 1) & 15 ))
+    case "$m,$code" in
+      0,27) zle editor-keys::deselect; return ;;
+      8,99|5,99)   zle editor-keys::copy-region; return ;;   # Cmd+C, Ctrl+Shift+C
+      8,120|5,120) zle editor-keys::cut-region; return ;;         # Cmd+X, Ctrl+Shift+X
+      4,99) zle editor-keys::deselect; zle send-break; return ;;  # Ctrl+C, normally a signal
+      1,9)  zle editor-keys::deselect; zle -U -- $'\e[Z'; return ;;  # Shift+Tab
+    esac
+    (( m & 8 || code < 1 || code > 127 )) && return   # nothing to turn it into: ignore it
+    (( (m & 1) && code >= 97 && code <= 122 )) && (( code -= 32 ))
+    if (( m & 4 )); then
+      case "$code" in
+        32) code=0 ;;
+        47) code=31 ;;
+        *)  (( code >= 64 && code < 127 )) && (( code &= 31 )) ;;
+      esac
+    fi
+    out=${(#)code}
+    (( m & 2 )) && out=$'\e'"$out"
+    zle -U -- "$out"
+  }
+
   function editor-keys::kill-region() {
     zle kill-region -w
     _zsh_editor_keys_kitty_pop
@@ -140,7 +199,8 @@
     zle kill-region -w
     _zsh_editor_keys_kitty_pop
     zle -K main
-    zle self-insert
+    # Read the key again in the normal keymap, so that its own binding (autopair, abbreviations) runs.
+    zle -U -- "$KEYS"
   }
 
   function editor-keys::copy-region() {
@@ -172,7 +232,9 @@
     zle kill-region -w
     _zsh_editor_keys_kitty_pop
     zle -K main
-    zle bracketed-paste
+    # -w: bracketed-paste-url-magic goes by $WIDGET. Without it the paste is read as typed keys, and
+    # a newline in it runs the command.
+    zle bracketed-paste -w
   }
 
   function editor-keys::undo() {
@@ -209,7 +271,7 @@
   bindkey -M shift-select -R '\M-^@'-'\M-^?' editor-keys::replace-region
 
   local w
-  for w in select-all deselect deselect-and-input kill-region replace-region \
+  for w in select-all deselect escape deselect-and-input kill-region replace-region \
            copy-region cut-region paste-replace undo redo newline; do
     zle -N "editor-keys::$w"
   done
@@ -220,7 +282,7 @@
   bindkey -M shift-select '^[^?' editor-keys::kill-region        # Option+Backspace
   bindkey -M shift-select '^W' editor-keys::kill-region          # Ctrl+W
   bindkey -M shift-select '^[[3~' editor-keys::kill-region       # Delete (Fn+Backspace)
-  bindkey -M shift-select '^[' editor-keys::deselect             # Esc (legacy)
+  bindkey -M shift-select '^[' editor-keys::escape               # Esc, or a sequence not listed here
   bindkey -M shift-select '^[[27u' editor-keys::deselect         # Esc (Kitty CSI-u)
   bindkey -M shift-select '^[[99;9u' editor-keys::copy-region    # Cmd + C (macOS)
   bindkey -M shift-select '^[[99;6u' editor-keys::copy-region    # Ctrl + Shift + C (Linux)
@@ -282,8 +344,8 @@
     '^[[1;2F' end-of-line                     # Shift + End  / Shift + Cmd + Right
     '^[O1;2H' beginning-of-line               # Shift + Home (app-cursor mode)
     '^[O1;2F' end-of-line                     # Shift + End  (app-cursor mode)
-    '^[[1;6H' beginning-of-buffer-or-history  # Ctrl + Shift + Home
-    '^[[1;6F' end-of-buffer-or-history        # Ctrl + Shift + End
+    '^[[1;6H' buffer-start                    # Ctrl + Shift + Home
+    '^[[1;6F' buffer-end                      # Ctrl + Shift + End
   )
 
   local seq widget
@@ -294,27 +356,29 @@
     done
   done
 
-  # Clear zsh-autosuggestions cleanly while editing/selecting
-  typeset -ga ZSH_AUTOSUGGEST_CLEAR_WIDGETS
-  ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(
-    editor-keys::backward-char
-    editor-keys::forward-char
-    editor-keys::up-line
-    editor-keys::down-line
-    editor-keys::backward-word
-    editor-keys::forward-word
-    editor-keys::beginning-of-line
-    editor-keys::end-of-line
-    editor-keys::beginning-of-buffer-or-history
-    editor-keys::end-of-buffer-or-history
-    editor-keys::select-all
-    editor-keys::kill-region
-    editor-keys::replace-region
-    editor-keys::copy-region
-    editor-keys::cut-region
-    editor-keys::paste-replace
-    editor-keys::undo
-    editor-keys::redo
-    editor-keys::newline
-  )
+  # Clear zsh-autosuggestions cleanly while editing/selecting. Only if it is loaded already: creating
+  # the array here would make it skip its own defaults.
+  if (( ${+ZSH_AUTOSUGGEST_CLEAR_WIDGETS} )); then
+    ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(
+      editor-keys::backward-char
+      editor-keys::forward-char
+      editor-keys::up-line
+      editor-keys::down-line
+      editor-keys::backward-word
+      editor-keys::forward-word
+      editor-keys::beginning-of-line
+      editor-keys::end-of-line
+      editor-keys::buffer-start
+      editor-keys::buffer-end
+      editor-keys::select-all
+      editor-keys::kill-region
+      editor-keys::replace-region
+      editor-keys::copy-region
+      editor-keys::cut-region
+      editor-keys::paste-replace
+      editor-keys::undo
+      editor-keys::redo
+      editor-keys::newline
+    )
+  fi
 }

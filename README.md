@@ -24,7 +24,9 @@ Forked from [ga2631/zsh-editor-keys](https://github.com/ga2631/zsh-editor-keys) 
 * Typing over a selection runs the key's own binding (autopair, abbreviations) instead of plain insertion.
 * `Shift+Arrow` after `Ctrl+Space` now works as a selection.
 * `Ctrl+Shift+Home/End` no longer swaps in another history line at the edge of the buffer.
-* Sourcing the file twice doesn't add its hooks twice, and loading it before zsh-autosuggestions doesn't lose
+* **With `EXTENDED_GLOB` on, the plugin could fail to load** (`no matches found: region:bg=#264f78`), or load
+  without its highlight colour.
+* Sourcing the file twice doesn't add its hooks or colour twice, and loading it before zsh-autosuggestions doesn't lose
   that plugin's defaults.
 * iTerm2 is no longer in the `auto` list for the Kitty protocol, and `Cmd+C` there is documented as it is.
 
@@ -135,6 +137,9 @@ ga2631/zsh-editor-keys
 ```zsh
 source /path/to/zsh-editor-keys/zsh-editor-keys.plugin.zsh
 ```
+
+Before or after `compinit` makes no difference. Load it after anything that binds `Shift+Arrow`, `Alt+A` or
+`Alt+Z`: the last one to bind a key gets it.
 
 ---
 

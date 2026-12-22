@@ -12,6 +12,8 @@
 # License: MIT
 
 () {
+  emulate -L zsh   # the user's options must not change how this file loads
+
   # Defaults (override in ~/.zshrc before loading this plugin)
   : "${ZSH_EDITOR_KEYS_THEME:=github-dark}"       # github-dark | catppuccin | tokyonight | default
   : "${ZSH_EDITOR_KEYS_CLIPBOARD:=auto}"          # auto | none
@@ -20,12 +22,13 @@
   : "${ZSH_EDITOR_KEYS_SHIFT_ENTER:=1}"           # 1 | 0
 
   # 1. Selection highlight theme
+  local region=''
   case "$ZSH_EDITOR_KEYS_THEME" in
-    github-dark) zle_highlight+=(region:bg=#264f78) ;;
-    catppuccin)  zle_highlight+=(region:bg=#45475a) ;;
-    tokyonight)  zle_highlight+=(region:bg=#283457) ;;
-    default)     ;;
+    github-dark) region='#264f78' ;;
+    catppuccin)  region='#45475a' ;;
+    tokyonight)  region='#283457' ;;
   esac
+  [[ -n "$region" ]] && zle_highlight=( ${zle_highlight:#region:*} "region:bg=$region" )
 
   # 2. Compute terminal & clipboard capabilities ONCE at load time (zero per-keypress overhead)
   typeset -gi _zsh_editor_keys_kitty_pushed=0
@@ -359,6 +362,7 @@
   # Clear zsh-autosuggestions cleanly while editing/selecting. Only if it is loaded already: creating
   # the array here would make it skip its own defaults.
   if (( ${+ZSH_AUTOSUGGEST_CLEAR_WIDGETS} )); then
+    typeset -gaU ZSH_AUTOSUGGEST_CLEAR_WIDGETS
     ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(
       editor-keys::backward-char
       editor-keys::forward-char

@@ -2,11 +2,12 @@
 # Sends real key sequences to an interactive zsh and checks the resulting command line.
 #   tests/keys.zsh                 a bare zsh (-f)
 #   tests/keys.zsh --user          with your own startup files, to find clashes with other plugins
-# PLUGIN=/path/to/other.plugin.zsh tests a different copy. The real clipboard is never touched.
+# PLUGIN=/path/to/other.plugin.zsh tests a different copy. LOAD='zsh code' loads it some other way
+# (LOAD=: if your startup files already do). The real clipboard is never touched.
 emulate zsh; setopt no_monitor
+load=${LOAD-source ${PLUGIN:-${0:A:h:h}/zsh-editor-keys.plugin.zsh}}
 export LC_ALL=en_US.UTF-8
 zmodload zsh/zpty zsh/datetime
-plugin=${PLUGIN:-${0:A:h:h}/zsh-editor-keys.plugin.zsh}
 W=$(mktemp -d) || exit 1; trap 'rm -rf -- $W' EXIT
 integer pass fail
 flags=-f; [[ $1 == --user ]] && flags=-i
@@ -15,7 +16,9 @@ mkdir $W/bin; print -r -- "#!/bin/sh
 cat > $W/clip" > $W/bin/pbcopy; chmod +x $W/bin/pbcopy
 cat > $W/setup.zsh <<X
 path=($W/bin \$path); rehash; unset TMUX HISTFILE
-ZSH_EDITOR_KEYS_KITTY_PROTOCOL=always; source $plugin
+ZSH_EDITOR_KEYS_KITTY_PROTOCOL=always
+[[ $flags == -f ]] && setopt extended_glob   # a # in an unquoted word is a pattern then
+$load
 _probe() { print -r -- "\$BUFFER|\$CURSOR|\$REGION_ACTIVE|\$KEYMAP" >| $W/res; BUFFER= }
 zle -N _probe; bindkey '^[[34~' _probe
 _which() { BUFFER+="<\$1>" }
